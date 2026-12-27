@@ -1,5 +1,12 @@
 Unreleased
 
+* Fix: --origin and --sameorigin now normalize hosts before comparing them,
+  stripping matching IPv6 brackets and comparing hostnames case-insensitively.
+  Previously, entries like --origin=[::1]:* or --origin=[::1] did not match
+  origins such as http://[::1]:3000 or http://[::1]:80, and mixed-case hosts
+  like --origin=https://MyApp.example.com did not match lowercase browser
+  origins (issue #481).
+
 * Website: refresh the homepage with a compact counting tutorial, scrolling
   language examples, and clearer feature and download sections. Fonts and
   icons are served locally, and the page follows the system color scheme.

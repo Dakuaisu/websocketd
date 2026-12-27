@@ -818,7 +818,7 @@ func checkOrigin(req *http.Request, config *Config, log *LogScope) (err error) {
 				log.Access("session", "Request hostname parsing error: %s", err)
 				return err
 			}
-			if originServer != localServer || originPort != localPort {
+			if normalizeOriginHost(originServer) != normalizeOriginHost(localServer) || originPort != localPort {
 				log.Access("session", "Same origin policy mismatch")
 				return fmt.Errorf("same origin policy violated")
 			}
@@ -833,6 +833,15 @@ func checkOrigin(req *http.Request, config *Config, log *LogScope) (err error) {
 	return nil
 }
 
+// normalizeOriginHost canonicalizes a host for origin comparison by stripping
+// matching IPv6 brackets and folding letters to lowercase.
+func normalizeOriginHost(h string) string {
+	if len(h) > 2 && h[0] == '[' && h[len(h)-1] == ']' {
+		h = h[1 : len(h)-1]
+	}
+	return strings.ToLower(h)
+}
+
 // matchOrigin checks if the given origin server/port/scheme matches any entry
 // in the allowed origins list. Extracted for testability.
 //
@@ -844,6 +853,7 @@ func checkOrigin(req *http.Request, config *Config, log *LogScope) (err error) {
 // to match any port implicitly, so a single allowlisted host also vouched
 // for whatever else happened to listen on its other ports.
 func matchOrigin(originServer, originPort, originScheme string, allowedOrigins []string) bool {
+	originHost := normalizeOriginHost(originServer)
 	for _, allowed := range allowedOrigins {
 		// Strip an explicit ":*" wildcard before anything else — url.Parse
 		// rejects it as an invalid port, so it must not reach the scheme
@@ -869,7 +879,7 @@ func matchOrigin(originServer, originPort, originScheme string, allowedOrigins [
 		// Explicit wildcard: any port on this host.
 		if anyPort {
 			allowServer, _, err := tellHostPort(allowed, false)
-			if err == nil && allowServer == originServer {
+			if err == nil && normalizeOriginHost(allowServer) == originHost {
 				return true
 			}
 			continue
@@ -879,7 +889,7 @@ func matchOrigin(originServer, originPort, originScheme string, allowedOrigins [
 		// port is an error from SplitHostPort — as is a bare bracketed IPv6
 		// literal — which falls through to the portless handling below.
 		if host, port, err := net.SplitHostPort(allowed); err == nil {
-			if port != "" && host == originServer && port == originPort {
+			if port != "" && normalizeOriginHost(host) == originHost && port == originPort {
 				return true
 			}
 			continue
@@ -889,7 +899,7 @@ func matchOrigin(originServer, originPort, originScheme string, allowedOrigins [
 		// default port of a scheme the entry accepts (either scheme when the
 		// entry itself carries none).
 		allowServer, _, err := tellHostPort(allowed, false)
-		if err != nil || allowServer != originServer {
+		if err != nil || normalizeOriginHost(allowServer) != originHost {
 			continue
 		}
 		if originPort == "80" && (allowedScheme == "" || allowedScheme == "http") {

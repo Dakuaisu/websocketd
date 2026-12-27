@@ -73,6 +73,18 @@ var CheckOriginTests = []struct {
 	{"server.example.com", ReqHTTP, "http://example.com:81", OriginCouldDiffer, []string{"example.com:81"}, ReturnsPass, "origin allowed port 81 match"},
 	{"server.example.com", ReqHTTP, "null", OriginCouldDiffer, NoOriginList, ReturnsPass, "any origin allowed, even null"},
 	{"server.example.com", ReqHTTP, "", OriginCouldDiffer, NoOriginList, ReturnsPass, "any origin allowed, even empty"},
+	{"server.example.com", ReqHTTP, "http://[::1]:3000", OriginCouldDiffer, []string{"[::1]:*"}, ReturnsPass, "ipv6 wildcard origin allowed"},
+	{"server.example.com", ReqHTTP, "http://[::1]:3000", OriginCouldDiffer, []string{"http://[::1]:*"}, ReturnsPass, "ipv6 schemeful wildcard origin allowed"},
+	{"server.example.com", ReqHTTP, "http://[::1]:3000", OriginCouldDiffer, []string{"https://[::1]:*"}, ReturnsError, "ipv6 schemeful wildcard scheme mismatch"},
+	{"server.example.com", ReqHTTP, "http://[::1]", OriginCouldDiffer, []string{"[::1]"}, ReturnsPass, "ipv6 portless origin allowed"},
+	{"server.example.com", ReqHTTP, "http://[::1]:80", OriginCouldDiffer, []string{"[::1]"}, ReturnsPass, "ipv6 explicit default port matches portless"},
+	{"server.example.com", ReqHTTP, "http://[::1]:3000", OriginCouldDiffer, []string{"[::1]"}, ReturnsError, "ipv6 portless rejects non-default port"},
+	{"server.example.com", ReqHTTP, "http://[::1]:3000", OriginCouldDiffer, []string{"[::1]:3000"}, ReturnsPass, "ipv6 explicit port match"},
+	{"server.example.com", ReqHTTP, "http://[::1]", OriginCouldDiffer, []string{"[::1]:80"}, ReturnsPass, "ipv6 default port origin matches explicit port 80"},
+	{"server.example.com", ReqHTTP, "https://myapp.example.com", OriginCouldDiffer, []string{"https://MyApp.example.com"}, ReturnsPass, "mixed-case allowlist host matches lowercase origin"},
+	{"server.example.com", ReqHTTP, "https://MyApp.example.com", OriginCouldDiffer, []string{"https://myapp.example.com"}, ReturnsPass, "mixed-case origin matches lowercase allowlist"},
+	{"Server.Example.COM", ReqHTTP, "http://server.example.com", OriginMustBeSame, NoOriginList, ReturnsPass, "same origin case-insensitive host match"},
+	{"[::1]:80", ReqHTTP, "http://[::1]", OriginMustBeSame, NoOriginList, ReturnsPass, "same origin ipv6 bracket normalization"},
 }
 
 func TestCheckOrigin(t *testing.T) {
@@ -191,6 +203,21 @@ func TestMatchOrigin(t *testing.T) {
 		{"empty list", "example.com", "80", "http", []string{}, false},
 		{"short origin string", "x", "80", "http", []string{"x"}, true},
 		{"empty entry never matches", "example.com", "80", "http", []string{""}, false},
+		{"ipv6 wildcard matches non-default port", "::1", "3000", "http", []string{"[::1]:*"}, true},
+		{"ipv6 wildcard matches bracketed origin host", "[::1]", "80", "http", []string{"[::1]:*"}, true},
+		{"ipv6 schemeful wildcard", "::1", "3000", "http", []string{"http://[::1]:*"}, true},
+		{"ipv6 schemeful wildcard rejects other scheme", "::1", "3000", "https", []string{"http://[::1]:*"}, false},
+		{"ipv6 portless matches explicit default port", "::1", "80", "http", []string{"[::1]"}, true},
+		{"ipv6 portless matches bracketed default port", "[::1]", "443", "https", []string{"[::1]"}, true},
+		{"ipv6 portless rejects non-default port", "::1", "3000", "http", []string{"[::1]"}, false},
+		{"ipv6 explicit port matches", "::1", "3000", "http", []string{"[::1]:3000"}, true},
+		{"ipv6 explicit port rejects other port", "::1", "4000", "http", []string{"[::1]:3000"}, false},
+		{"ipv6 explicit default port matches bracketed origin", "[::1]", "80", "http", []string{"[::1]:80"}, true},
+		{"ipv6 mixed-case hex", "2001:db8::1", "3000", "http", []string{"[2001:DB8::1]:*"}, true},
+		{"mixed-case allowlist host portless", "myapp.example.com", "443", "https", []string{"https://MyApp.example.com"}, true},
+		{"mixed-case allowlist host explicit port", "myapp.example.com", "8443", "https", []string{"https://MyApp.example.com:8443"}, true},
+		{"mixed-case allowlist host wildcard port", "myapp.example.com", "8443", "https", []string{"https://MyApp.example.com:*"}, true},
+		{"mixed-case origin host", "MyApp.example.com", "443", "https", []string{"https://myapp.example.com"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
